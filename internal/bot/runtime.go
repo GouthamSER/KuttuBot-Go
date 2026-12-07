@@ -1,0 +1,166 @@
+package bot
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/celestix/gotgproto"
+	"github.com/celestix/gotgproto/dispatcher/handlers"
+	"github.com/celestix/gotgproto/dispatcher/handlers/filters"
+	"github.com/celestix/gotgproto/ext"
+	"github.com/celestix/gotgproto/sessionMaker"
+	"github.com/celestix/gotgproto/storage"
+	"github.com/glebarez/sqlite"
+	"github.com/gotd/td/tg"
+
+	"github.com/GouthamSER/KuttuBot-Go/internal/config"
+)
+
+// This file is the ONLY place that touches gotgproto's dispatcher API.
+// If a gotgproto release renames something, fix it here.
+
+type peerStore struct{ ps *storage.PeerStorage }
+
+func (p peerStore) InputPeer(id int64) (tg.InputPeerClass, error) {
+	raw := id
+	switch {
+	case id <= -1000000000000:
+		raw = -id - 1000000000000
+	case id < 0:
+		raw = -id
+	}
+	ip := p.ps.GetInputPeerById(raw)
+	if ip == nil {
+		return nil, fmt.Errorf("PEER_ID_INVALID: unknown peer %d", id)
+	}
+	if _, empty := ip.(*tg.InputPeerEmpty); empty {
+		return nil, fmt.Errorf("PEER_ID_INVALID: unknown peer %d", id)
+	}
+	return ip, nil
+}
+
+func replyID(m *tg.Message) int {
+	if h, ok := m.ReplyTo.(*tg.MessageReplyHeader); ok {
+		return h.ReplyToMsgID
+	}
+	return 0
+}
+
+func (r *runtime) toMsg(u *ext.Update) *Msg {
+	em := u.EffectiveMessage
+	if em == nil || em.Message == nil {
+		return nil
+	}
+	raw := em.Message
+	m := &Msg{ID: raw.ID, Text: raw.Message, ReplyToID: replyID(raw), Outgoing: raw.Out, HasMedia: raw.Media != nil}
+	if usr := u.EffectiveUser(); usr != nil {
+		m.UserID, m.UserName, m.Username = usr.ID, usr.FirstName, usr.Username
+	}
+	switch p := raw.PeerID.(type) {
+	case *tg.PeerUser:
+		m.Kind, m.ChatID = KindPrivate, m.UserID
+	case *tg.PeerChat:
+		m.Kind, m.ChatID = KindGroup, -p.ChatID
+		if c, ok := u.Entities.Chats[p.ChatID]; ok {
+			m.ChatTitle = c.Title
+		}
+	case *tg.PeerChannel:
+		m.ChatID = -1000000000000 - p.ChannelID
+		m.Kind = KindGroup
+		if c, ok := u.Entities.Channels[p.ChannelID]; ok {
+			m.ChatTitle = c.Title
+			if c.Broadcast {
+				m.Kind = KindChannel
+			}
+		}
+	}
+	if m.Kind != KindPrivate {
+		if f, ok := raw.FromID.(*tg.PeerUser); ok {
+			m.UserID = f.UserID
+		} else {
+			m.UserID = 0
+		}
+	}
+	if d := DocOf(raw); d != nil {
+		m.Doc = d
+		m.Caption = HTMLOf(raw)
+		m.Text = ""
+	}
+	if raw.FwdFrom.FromID != nil {
+		if ch, ok := raw.FwdFrom.FromID.(*tg.PeerChannel); ok {
+			m.FwdChatID, m.FwdMsgID = -1000000000000-ch.ChannelID, raw.FwdFrom.ChannelPost
+		}
+	}
+	return m
+}
+
+type runtime struct {
+	app *App
+}
+
+// Run connects to Telegram, wires the handlers and blocks until the client stops.
+func Run(ctx context.Context, onReady func(*App)) error {
+	c := config.C
+	if c.APIID == 0 || c.APIHash == "" || c.BotToken == "" {
+		return errors.New("API_ID, API_HASH and BOT_TOKEN must be set")
+	}
+	client, err := gotgproto.NewClient(c.APIID, c.APIHash, gotgproto.ClientTypeBot(c.BotToken),
+		&gotgproto.ClientOpts{
+			Session:          sessionMaker.SqlSession(sqlite.Open(c.Session + ".session")),
+			DisableCopyright: true,
+		})
+	if err != nil {
+		return err
+	}
+	t := &TG{API: client.API(), Peers: peerStore{client.PeerStorage}, Ctx: ctx}
+	app := New(t)
+	rt := &runtime{app: app}
+
+	d := client.Dispatcher
+	d.AddHandler(handlers.NewMessage(filters.Message.All, func(_ *ext.Context, u *ext.Update) error {
+		if m := rt.toMsg(u); m != nil {
+			go app.OnMessage(m)
+		}
+		return nil
+	}))
+	d.AddHandler(handlers.NewCallbackQuery(filters.CallbackQuery.All, func(_ *ext.Context, u *ext.Update) error {
+		q := u.CallbackQuery
+		if q == nil {
+			return nil
+		}
+		cb := &Cb{QueryID: q.QueryID, Data: string(q.Data), UserID: q.UserID, MsgID: q.MsgID}
+		if usr, ok := u.Entities.Users[q.UserID]; ok {
+			cb.UserName = usr.FirstName
+		}
+		switch p := q.Peer.(type) {
+		case *tg.PeerUser:
+			cb.Kind, cb.ChatID = KindPrivate, p.UserID
+		case *tg.PeerChat:
+			cb.Kind, cb.ChatID = KindGroup, -p.ChatID
+			if ch, ok := u.Entities.Chats[p.ChatID]; ok {
+				cb.ChatTitle = ch.Title
+			}
+		case *tg.PeerChannel:
+			cb.Kind, cb.ChatID = KindGroup, -1000000000000-p.ChannelID
+			if ch, ok := u.Entities.Channels[p.ChannelID]; ok {
+				cb.ChatTitle = ch.Title
+			}
+		}
+		go app.OnCallback(cb)
+		return nil
+	}))
+	d.AddHandler(handlers.NewInlineQuery(filters.InlineQuery.All, func(_ *ext.Context, u *ext.Update) error {
+		q := u.InlineQuery
+		if q == nil {
+			return nil
+		}
+		go app.OnInline(&InlineQ{QueryID: q.QueryID, UserID: q.UserID, Query: q.Query, Offset: q.Offset})
+		return nil
+	}))
+
+	me := client.Self
+	onReady(app)
+	app.Start(me.ID, me.Username, me.FirstName)
+	return client.Idle()
+}
