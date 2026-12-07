@@ -128,7 +128,7 @@ func (a *App) command(m *Msg, cmd, args string) bool {
 	case "usage":
 		a.cmdUsage(m)
 	case "mediainfo", "mi":
-		a.cmdMediaInfo(m)
+		a.cmdMediaInfo(m, args)
 	case "movies":
 		if m.Kind == KindPrivate {
 			a.cmdMovies(m)
