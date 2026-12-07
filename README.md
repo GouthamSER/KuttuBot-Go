@@ -4,8 +4,7 @@ Go port of KuttuBot (Telegram auto-filter bot + website + Mini App). Same env va
 
 ## First time
 ```
-go get github.com/celestix/gotgproto@v1.0.0-beta22   # pulls the gotd/td version gotgproto was built for
-go mod tidy        # makes go.sum — commit go.mod + go.sum
+./scripts/pin-td.sh   # finds a gotd/td version that compiles with gotgproto, runs go mod tidy — commit go.mod + go.sum
 go vet ./... && go test ./...
 ```
 Buildpack needs `go.sum` committed. Dockerfile runs `go mod tidy` itself.
