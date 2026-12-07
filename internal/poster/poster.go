@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -699,28 +700,296 @@ func Details(ctx context.Context, imdbID string) (*Full, error) {
 			return e.f, nil
 		}
 	}
+	store := func(f *Full) (*Full, error) {
+		detailCache.Store(imdbID, detailEntry{time.Now(), f})
+		return f, nil
+	}
 	var lastErr error
-	for i := 0; i < 3; i++ {
+	// 1) title page (best data, but IMDb often blocks datacenter IPs)
+	for i := 0; i < 2; i++ {
 		if i > 0 {
-			time.Sleep(time.Duration(i) * 1500 * time.Millisecond)
+			time.Sleep(1200 * time.Millisecond)
 		}
-		c, cancel := context.WithTimeout(ctx, 20*time.Second)
+		c, cancel := context.WithTimeout(ctx, 12*time.Second)
 		f, err := fullFromIMDb(c, imdbID)
 		cancel()
 		if err == nil && f != nil {
-			detailCache.Store(imdbID, detailEntry{time.Now(), f})
-			return f, nil
+			return store(f)
 		}
 		lastErr = err
+		if err != nil && strings.Contains(err.Error(), "http 403") {
+			break // blocked, retrying the same page will not help
+		}
 	}
-	if config.C.OMDBKey != "" {
-		if o, _ := omdb(ctx, url.Values{"i": {imdbID}}, "", ""); o != nil {
-			f := &Full{Info: *o, URL: "https://www.imdb.com/title/" + imdbID + "/"}
-			detailCache.Store(imdbID, detailEntry{time.Now(), f})
-			return f, nil
+	log.Printf("imdb page failed for %s: %v (trying graphql)", imdbID, lastErr)
+	// 2) IMDb GraphQL API
+	{
+		c, cancel := context.WithTimeout(ctx, 12*time.Second)
+		f, err := fullFromGraphQL(c, imdbID)
+		cancel()
+		if err == nil && f != nil {
+			return store(f)
+		}
+		if err != nil {
+			lastErr = err
+			log.Printf("imdb graphql failed for %s: %v", imdbID, err)
+		}
+	}
+	// 3) TMDB (needs TMDB_API_KEY): find by imdb id, then full details + credits
+	if config.C.TMDBKey != "" {
+		c, cancel := context.WithTimeout(ctx, 12*time.Second)
+		f, err := fullFromTMDB(c, imdbID)
+		cancel()
+		if err == nil && f != nil {
+			return store(f)
+		}
+		if err != nil {
+			lastErr = err
+			log.Printf("tmdb details failed for %s: %v", imdbID, err)
+		}
+	}
+	// 4) suggestion API: always reachable, gives title / year / poster / cast
+	{
+		c, cancel := context.WithTimeout(ctx, 10*time.Second)
+		f, err := fullFromSuggest(c, imdbID)
+		cancel()
+		if err == nil && f != nil {
+			return store(f)
+		}
+		if err != nil {
+			lastErr = err
+			log.Printf("imdb suggest failed for %s: %v", imdbID, err)
 		}
 	}
 	return nil, lastErr
+}
+
+const gqlQuery = `query T($id: ID!) { title(id: $id) {
+ titleText { text } originalTitleText { text } releaseYear { year }
+ titleType { text } certificate { rating }
+ ratingsSummary { aggregateRating }
+ plot { plotText { plainText } }
+ genres { genres { text } }
+ runtime { seconds }
+ primaryImage { url }
+ releaseDate { day month year }
+ directors: principalCredits(filter: {categories: ["director"]}) { credits { name { nameText { text } } } }
+ cast: principalCredits(filter: {categories: ["actor", "actress"]}) { credits { name { nameText { text } } } }
+} }`
+
+func fullFromGraphQL(ctx context.Context, id string) (*Full, error) {
+	vars, _ := json.Marshal(map[string]string{"id": id})
+	u := "https://caching.graphql.imdb.com/?operationName=T&query=" + url.QueryEscape(gqlQuery) + "&variables=" + url.QueryEscape(string(vars))
+	var r struct {
+		Data struct {
+			Title *struct {
+				TitleText         struct{ Text string }
+				OriginalTitleText struct{ Text string }
+				ReleaseYear       struct{ Year int }
+				TitleType         struct{ Text string }
+				Certificate       struct{ Rating string }
+				RatingsSummary    struct{ AggregateRating float64 }
+				Plot              struct{ PlotText struct{ PlainText string } }
+				Genres            struct{ Genres []struct{ Text string } }
+				Runtime           struct{ Seconds int }
+				PrimaryImage      struct{ URL string }
+				ReleaseDate       struct{ Day, Month, Year int }
+				Directors         []struct {
+					Credits []struct {
+						Name struct{ NameText struct{ Text string } }
+					}
+				}
+				Cast []struct {
+					Credits []struct {
+						Name struct{ NameText struct{ Text string } }
+					}
+				}
+			}
+		}
+	}
+	req, _ := http.NewRequestWithContext(ctx, "GET", u, nil)
+	req.Header.Set("User-Agent", ua)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	resp, err := httpc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("http %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 3<<20)).Decode(&r); err != nil {
+		return nil, err
+	}
+	t := r.Data.Title
+	if t == nil || t.TitleText.Text == "" {
+		return nil, fmt.Errorf("graphql: no title")
+	}
+	f := &Full{URL: "https://www.imdb.com/title/" + id + "/"}
+	f.IMDbID, f.Source, f.Title, f.Plot = id, "imdb", t.TitleText.Text, t.Plot.PlotText.PlainText
+	f.Poster, f.Thumb = imdbSizes(t.PrimaryImage.URL)
+	f.Kind = "movie"
+	if strings.Contains(strings.ToLower(t.TitleType.Text), "tv") {
+		f.Kind = "tv series"
+	}
+	if t.ReleaseYear.Year > 0 {
+		f.Year = strconv.Itoa(t.ReleaseYear.Year)
+	}
+	if d := t.ReleaseDate; d.Year > 0 {
+		f.Released = fmt.Sprintf("%04d-%02d-%02d", d.Year, d.Month, d.Day)
+	}
+	f.Rating18 = t.Certificate.Rating
+	f.Rating = round1(t.RatingsSummary.AggregateRating)
+	for _, g := range t.Genres.Genres {
+		f.Genres = append(f.Genres, g.Text)
+	}
+	if t.Runtime.Seconds > 0 {
+		f.Runtime = fmt.Sprintf("%d min", t.Runtime.Seconds/60)
+	}
+	names := func(in []struct {
+		Credits []struct {
+			Name struct{ NameText struct{ Text string } }
+		}
+	}) string {
+		var out []string
+		for _, g := range in {
+			for _, c := range g.Credits {
+				if n := c.Name.NameText.Text; n != "" && len(out) < 8 {
+					out = append(out, n)
+				}
+			}
+		}
+		return strings.Join(out, ", ")
+	}
+	f.Director, f.Cast = names(t.Directors), names(t.Cast)
+	return f, nil
+}
+
+func fullFromTMDB(ctx context.Context, id string) (*Full, error) {
+	key := url.QueryEscape(config.C.TMDBKey)
+	var fr struct {
+		Movie []struct {
+			ID int `json:"id"`
+		} `json:"movie_results"`
+		TV []struct {
+			ID int `json:"id"`
+		} `json:"tv_results"`
+	}
+	if err := getJSON(ctx, "https://api.themoviedb.org/3/find/"+id+"?external_source=imdb_id&api_key="+key, &fr); err != nil {
+		return nil, err
+	}
+	kind, tid := "movie", 0
+	switch {
+	case len(fr.Movie) > 0:
+		tid = fr.Movie[0].ID
+	case len(fr.TV) > 0:
+		kind, tid = "tv", fr.TV[0].ID
+	default:
+		return nil, fmt.Errorf("tmdb: id not found")
+	}
+	var d struct {
+		Title       string  `json:"title"`
+		Name        string  `json:"name"`
+		Overview    string  `json:"overview"`
+		PosterPath  string  `json:"poster_path"`
+		ReleaseDate string  `json:"release_date"`
+		FirstAir    string  `json:"first_air_date"`
+		VoteAverage float64 `json:"vote_average"`
+		Runtime     int     `json:"runtime"`
+		EpisodeRun  []int   `json:"episode_run_time"`
+		Genres      []struct {
+			Name string `json:"name"`
+		} `json:"genres"`
+		Credits struct {
+			Cast []struct {
+				Name string `json:"name"`
+			} `json:"cast"`
+			Crew []struct {
+				Name string `json:"name"`
+				Job  string `json:"job"`
+			} `json:"crew"`
+		} `json:"credits"`
+	}
+	if err := getJSON(ctx, fmt.Sprintf("https://api.themoviedb.org/3/%s/%d?append_to_response=credits&api_key=%s", kind, tid, key), &d); err != nil {
+		return nil, err
+	}
+	f := &Full{URL: "https://www.imdb.com/title/" + id + "/", Kind: "movie"}
+	f.IMDbID, f.Source = id, "tmdb"
+	f.Title, f.Plot, f.Rating = firstNonEmpty(d.Title, d.Name), d.Overview, round1(d.VoteAverage)
+	if kind == "tv" {
+		f.Kind = "tv series"
+	}
+	f.Released = firstNonEmpty(d.ReleaseDate, d.FirstAir)
+	if len(f.Released) >= 4 {
+		f.Year = f.Released[:4]
+	}
+	if d.PosterPath != "" {
+		f.Poster = "https://image.tmdb.org/t/p/original" + d.PosterPath
+		f.Thumb = "https://image.tmdb.org/t/p/w500" + d.PosterPath
+	}
+	for _, g := range d.Genres {
+		f.Genres = append(f.Genres, g.Name)
+	}
+	rt := d.Runtime
+	if rt == 0 && len(d.EpisodeRun) > 0 {
+		rt = d.EpisodeRun[0]
+	}
+	if rt > 0 {
+		f.Runtime = fmt.Sprintf("%d min", rt)
+	}
+	var cast, dirs []string
+	for i, c := range d.Credits.Cast {
+		if i < 8 {
+			cast = append(cast, c.Name)
+		}
+	}
+	for _, c := range d.Credits.Crew {
+		if c.Job == "Director" {
+			dirs = append(dirs, c.Name)
+		}
+	}
+	f.Cast, f.Director = strings.Join(cast, ", "), strings.Join(dirs, ", ")
+	if f.Title == "" {
+		return nil, fmt.Errorf("tmdb: empty title")
+	}
+	return f, nil
+}
+
+// fullFromSuggest builds a basic result from the public suggestion endpoint.
+func fullFromSuggest(ctx context.Context, id string) (*Full, error) {
+	var r struct {
+		D []struct {
+			ID string `json:"id"`
+			L  string `json:"l"`
+			Q  string `json:"q"`
+			S  string `json:"s"`
+			Y  int    `json:"y"`
+			I  struct {
+				URL string `json:"imageUrl"`
+			} `json:"i"`
+		} `json:"d"`
+	}
+	if err := getJSON(ctx, "https://v3.sg.media-imdb.com/suggestion/t/"+id+".json", &r); err != nil {
+		return nil, err
+	}
+	for _, d := range r.D {
+		if d.ID != id || d.L == "" {
+			continue
+		}
+		f := &Full{URL: "https://www.imdb.com/title/" + id + "/", Kind: "movie"}
+		f.IMDbID, f.Source, f.Title, f.Cast = id, "imdb", d.L, d.S
+		f.Poster, f.Thumb = imdbSizes(d.I.URL)
+		if d.Y > 0 {
+			f.Year = strconv.Itoa(d.Y)
+		}
+		if strings.Contains(strings.ToLower(d.Q), "tv") {
+			f.Kind = "tv series"
+		}
+		return f, nil
+	}
+	return nil, fmt.Errorf("suggest: id not found")
 }
 
 var idRe = regexp.MustCompile(`^(?:tt)?(\d{1,10})$`)
