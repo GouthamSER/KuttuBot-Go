@@ -193,7 +193,7 @@ func Search(ctx context.Context, query, fileType string, maxResults, offset int)
 	if int64(next) > total {
 		next = -1
 	}
-	cacheSet(ck, cacheEntry{files, next, total})
+	cacheSet(ck, cacheEntry{files: files, next: next, total: total})
 	return files, next, total, nil
 }
 
