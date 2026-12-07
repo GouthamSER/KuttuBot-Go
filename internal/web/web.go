@@ -585,7 +585,7 @@ func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, "Too many requests, slow down a little", 429)
 		return
 	}
-	data, err := searchCore(r.Context(), r.URL.Query().Get("q"), toOffset(r.URL.Query().Get("offset")))
+	data, err := searchCore(detached(r), r.URL.Query().Get("q"), toOffset(r.URL.Query().Get("offset")))
 	if err != nil {
 		log.Printf("site search failed: %v", err)
 		errJSON(w, "Database is busy. Try again.", 500)
@@ -612,7 +612,7 @@ func (s *Server) apiMovie(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, "Bad request", 400)
 		return
 	}
-	data, files, err := movieCore(r.Context(), body)
+	data, files, err := movieCore(detached(r), body)
 	if err != nil {
 		log.Printf("site movie failed: %v", err)
 		errJSON(w, "Could not load files right now.", 500)
@@ -630,7 +630,7 @@ func (s *Server) apiMovie(w http.ResponseWriter, r *http.Request) {
 		toks[t] = f.FileID
 		out[i] = map[string]any{"id": t, "name": f.FileName, "size": names.Size(f.FileSize)}
 	}
-	db.SaveTokens(r.Context(), toks)
+	db.SaveTokens(detached(r), toks)
 	data["files"] = out
 	writeJSON(w, 200, data)
 }
@@ -706,7 +706,7 @@ func (s *Server) appSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q, _ := body["query"].(string)
-	data, err := searchCore(r.Context(), q, toOffset(body["offset"]))
+	data, err := searchCore(detached(r), q, toOffset(body["offset"]))
 	if err != nil {
 		errJSON(w, "Database is busy. Try again.", 500)
 		return
@@ -719,7 +719,7 @@ func (s *Server) appMovie(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, _, err := movieCore(r.Context(), body)
+	data, _, err := movieCore(detached(r), body)
 	if err != nil {
 		errJSON(w, "Could not load files right now.", 500)
 		return
@@ -763,7 +763,7 @@ func (s *Server) appSend(w http.ResponseWriter, r *http.Request) {
 	s.lastSend[uid] = time.Now()
 	s.sendMu.Unlock()
 
-	ctx := r.Context()
+	ctx := detached(r)
 	if config.C.AuthChannel != "" && !s.Bot.IsSubscribed(ctx, uid) {
 		errJSON(w, "Join the update channel first, then try again", 403)
 		return
@@ -795,3 +795,7 @@ func (s *Server) appSend(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "sent": sent, "requested": len(ids), "delete_after": config.C.AutoDeleteTime})
 }
+
+// detached keeps the request values but ignores client disconnects, so a cancelled browser request
+// does not abort a running Mongo query ("context canceled") or poison the shared search cache.
+func detached(r *http.Request) context.Context { return context.WithoutCancel(r.Context()) }
