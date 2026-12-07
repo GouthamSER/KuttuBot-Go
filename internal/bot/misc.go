@@ -3,7 +3,10 @@ package bot
 import (
 	"context"
 	"fmt"
+	"log"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -273,29 +276,65 @@ func (a *App) cmdMediaInfo(m *Msg) {
 		return
 	}
 	st, _ := a.T.Send(m.ChatID, "⏳ Reading media…", nil, SendOpts{ReplyTo: m.ID})
-	head, err := a.T.DownloadHead(rep.Doc, 5<<20)
+	fail := func(msg string) {
+		log.Printf("mediainfo failed: %s", msg)
+		if st != 0 {
+			if err := a.T.Edit(m.ChatID, st, "<b>Error:</b> "+escape(msg), nil); err == nil {
+				return
+			}
+		}
+		a.reply(m, "<b>Error:</b> "+escape(msg))
+	}
+	head, err := a.T.DownloadHead(rep.Raw, 8<<20)
 	if err != nil && len(head) == 0 {
-		_ = a.T.Edit(m.ChatID, st, "<b>Error:</b> "+escape(err.Error()), nil)
+		fail(err.Error())
 		return
 	}
-	out, err := runMediaInfo(head)
-	if err != nil {
-		_ = a.T.Edit(m.ChatID, st, "<b>Error:</b> "+escape(err.Error()), nil)
+	out, err := runMediaInfo(head, rep.Doc.Name)
+	if err != nil && strings.TrimSpace(out) == "" {
+		fail(err.Error())
 		return
 	}
-	_ = a.T.Delete(m.ChatID, st)
-	if len(out) < 3800 {
+	out = strings.TrimSpace(out)
+	if out == "" {
+		fail("mediainfo returned nothing for this file")
+		return
+	}
+	if len([]rune(out)) < 3500 {
+		if st != 0 && a.T.Edit(m.ChatID, st, "<pre>"+escape(out)+"</pre>", nil) == nil {
+			return
+		}
 		a.reply(m, "<pre>"+escape(out)+"</pre>")
-	} else {
-		_ = a.T.SendBytes(m.ChatID, "mediainfo.txt", []byte(out), "")
+		return
+	}
+	if st != 0 {
+		_ = a.T.Delete(m.ChatID, st)
+	}
+	if err := a.T.SendBytes(m.ChatID, "mediainfo.txt", []byte(out), ""); err != nil {
+		fail(err.Error())
 	}
 }
 
-func runMediaInfo(head []byte) (string, error) {
-	cmd := exec.Command("mediainfo", "/dev/stdin")
-	cmd.Stdin = strings.NewReader(string(head))
-	b, err := cmd.CombinedOutput()
-	return string(b), err
+// runMediaInfo writes the first bytes to a temp file (mediainfo needs a seekable file) and runs it.
+func runMediaInfo(head []byte, name string) (string, error) {
+	f, err := os.CreateTemp("", "mi-*"+filepath.Ext(name))
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.Write(head); err != nil {
+		f.Close()
+		return "", err
+	}
+	f.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	b, err := exec.CommandContext(ctx, "mediainfo", f.Name()).CombinedOutput()
+	out := string(b)
+	if name != "" {
+		out = strings.ReplaceAll(out, f.Name(), name)
+	}
+	return out, err
 }
 
 // ── connections ────────────────────────────────────────────────────────────────
