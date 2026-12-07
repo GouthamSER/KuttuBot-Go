@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/celestix/gotgproto"
 	"github.com/celestix/gotgproto/dispatcher/handlers"
@@ -20,22 +21,60 @@ import (
 // This file is the ONLY place that touches gotgproto's dispatcher API.
 // If a gotgproto release renames something, fix it here.
 
-type peerStore struct{ ps *storage.PeerStorage }
+// peerStore resolves Bot-API style chat ids to InputPeers. Channels the bot has never "seen" are not in
+// gotgproto's storage, so their access hash is fetched once with channels.getChannels and cached.
+type peerStore struct {
+	ps    *storage.PeerStorage
+	api   *tg.Client
+	ctx   context.Context
+	mu    sync.Mutex
+	cache map[int64]tg.InputPeerClass
+}
 
-func (p peerStore) InputPeer(id int64) (tg.InputPeerClass, error) {
-	raw := id
-	switch {
-	case id <= -1000000000000:
-		raw = -id - 1000000000000
-	case id < 0:
-		raw = -id
+func (p *peerStore) InputPeer(id int64) (tg.InputPeerClass, error) {
+	if id <= -1000000000000 {
+		raw := -id - 1000000000000
+		if ip := p.ps.GetInputPeerById(raw); ip != nil {
+			if _, empty := ip.(*tg.InputPeerEmpty); !empty {
+				return ip, nil
+			}
+		}
+		p.mu.Lock()
+		if ip, ok := p.cache[id]; ok {
+			p.mu.Unlock()
+			return ip, nil
+		}
+		p.mu.Unlock()
+		var hash int64
+		res, err := p.api.ChannelsGetChannels(p.ctx, []tg.InputChannelClass{&tg.InputChannel{ChannelID: raw}})
+		if err == nil {
+			if cs, ok := res.(interface{ GetChats() []tg.ChatClass }); ok {
+				for _, c := range cs.GetChats() {
+					if ch, ok := c.(*tg.Channel); ok && ch.ID == raw {
+						hash = ch.AccessHash
+					}
+				}
+			}
+		}
+		if err != nil && hash == 0 {
+			return nil, fmt.Errorf("PEER_ID_INVALID: cannot resolve channel %d: %v", id, err)
+		}
+		ip := &tg.InputPeerChannel{ChannelID: raw, AccessHash: hash}
+		p.mu.Lock()
+		p.cache[id] = ip
+		p.mu.Unlock()
+		return ip, nil
 	}
-	ip := p.ps.GetInputPeerById(raw)
+	if id < 0 { // basic group
+		return &tg.InputPeerChat{ChatID: -id}, nil
+	}
+	ip := p.ps.GetInputPeerById(id)
 	if ip == nil {
-		return nil, fmt.Errorf("PEER_ID_INVALID: unknown peer %d", id)
+		// never seen in this session: try without a hash (works for users who already talked to the bot)
+		return &tg.InputPeerUser{UserID: id}, nil
 	}
 	if _, empty := ip.(*tg.InputPeerEmpty); empty {
-		return nil, fmt.Errorf("PEER_ID_INVALID: unknown peer %d", id)
+		return &tg.InputPeerUser{UserID: id}, nil
 	}
 	return ip, nil
 }
@@ -82,6 +121,20 @@ func (r *tgRuntime) toMsg(u *ext.Update) *Msg {
 			m.UserID = 0
 		}
 	}
+	if em.IsService {
+		sv := &ServiceMsg{}
+		switch a := em.Action.(type) {
+		case *tg.MessageActionChatAddUser:
+			sv.NewMembers, sv.AddedBy = a.Users, m.UserID
+		case *tg.MessageActionChatCreate:
+			sv.NewMembers, sv.AddedBy = a.Users, m.UserID
+		case *tg.MessageActionChatJoinedByLink, *tg.MessageActionChatJoinedByRequest:
+			if m.UserID != 0 {
+				sv.NewMembers = []int64{m.UserID}
+			}
+		}
+		m.Service = sv
+	}
 	if d := DocOf(raw); d != nil {
 		m.Doc = d
 		m.Caption = HTMLOf(raw)
@@ -113,7 +166,7 @@ func Run(ctx context.Context, onReady func(*App)) error {
 	if err != nil {
 		return err
 	}
-	t := &TG{API: client.API(), Peers: peerStore{client.PeerStorage}, Ctx: ctx}
+	t := &TG{API: client.API(), Peers: &peerStore{ps: client.PeerStorage, api: client.API(), ctx: ctx, cache: map[int64]tg.InputPeerClass{}}, Ctx: ctx}
 	app := New(t)
 	rt := &tgRuntime{app: app}
 
@@ -156,6 +209,34 @@ func Run(ctx context.Context, onReady func(*App)) error {
 			return nil
 		}
 		go app.OnInline(&InlineQ{QueryID: q.QueryID, UserID: q.UserID, Query: q.Query, Offset: q.Offset})
+		return nil
+	}))
+
+	// join requests (bots get UpdateBotChatInviteRequester)
+	d.AddHandler(handlers.NewAnyUpdate(func(_ *ext.Context, u *ext.Update) error {
+		r, ok := u.UpdateClass.(*tg.UpdateBotChatInviteRequester)
+		if !ok {
+			return nil
+		}
+		j := &JoinReq{UserID: r.UserID}
+		switch p := r.Peer.(type) {
+		case *tg.PeerChat:
+			j.ChatID = -p.ChatID
+			if ch, ok := u.Entities.Chats[p.ChatID]; ok {
+				j.ChatTitle = ch.Title
+			}
+		case *tg.PeerChannel:
+			j.ChatID = -1000000000000 - p.ChannelID
+			if ch, ok := u.Entities.Channels[p.ChannelID]; ok {
+				j.ChatTitle = ch.Title
+			}
+		default:
+			return nil
+		}
+		if usr, ok := u.Entities.Users[r.UserID]; ok {
+			j.UserName = usr.FirstName
+		}
+		go app.OnJoinRequest(j)
 		return nil
 	}))
 
