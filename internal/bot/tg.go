@@ -716,15 +716,27 @@ func (t *TG) ResolveUser(arg string) (int64, string, error) {
 	return 0, "", errors.New("not a user")
 }
 
-// DownloadHead returns the first n bytes of a stored document (for mediainfo).
-func (t *TG) DownloadHead(d *Doc, n int) ([]byte, error) {
+// DownloadHead returns the first n bytes of the document in message m (for mediainfo).
+// The real file_reference from the message is used, Telegram rejects empty references for downloads.
+func (t *TG) DownloadHead(m *tg.Message, n int) ([]byte, error) {
+	md, ok := m.Media.(*tg.MessageMediaDocument)
+	if !ok {
+		return nil, errors.New("not a document")
+	}
+	d, ok := md.Document.(*tg.Document)
+	if !ok {
+		return nil, errors.New("not a document")
+	}
+	ctx, cancel := context.WithTimeout(t.Ctx, 45*time.Second)
+	defer cancel()
+	loc := &tg.InputDocumentFileLocation{ID: d.ID, AccessHash: d.AccessHash, FileReference: d.FileReference}
 	var out []byte
 	for len(out) < n {
-		res, err := t.API.UploadGetFile(t.Ctx, &tg.UploadGetFileRequest{
-			Location: &tg.InputDocumentFileLocation{ID: d.Ref.ID, AccessHash: d.Ref.AccessHash},
-			Offset:   int64(len(out)), Limit: 1 << 20,
-		})
+		res, err := t.API.UploadGetFile(ctx, &tg.UploadGetFileRequest{Location: loc, Offset: int64(len(out)), Limit: 1 << 20})
 		if err != nil {
+			if tgerr.Is(err, "FILE_MIGRATE_1", "FILE_MIGRATE_2", "FILE_MIGRATE_3", "FILE_MIGRATE_4", "FILE_MIGRATE_5") {
+				return out, errors.New("file is stored on another Telegram datacenter, cannot read it from here")
+			}
 			return out, err
 		}
 		f, ok := res.(*tg.UploadFile)
