@@ -1,15 +1,33 @@
 name: go
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
-        with: { go-version: '1.23' }
-      - run: go mod tidy
+        with:
+          go-version: '1.23'
+          cache: false
+      # finds a gotd/td version that compiles with gotgproto; skipped once go.sum is committed
+      - name: Resolve dependencies
+        run: |
+          if [ -f go.sum ]; then go mod download; else bash scripts/pin-td.sh; fi
       - run: go vet ./...
       - run: go test ./...
       - run: CGO_ENABLED=0 go build -o KuttuBot-Go .
-      - name: show go.mod / go.sum drift
-        run: git diff --stat go.mod go.sum || true
+      - name: Commit go.mod / go.sum
+        if: github.event_name == 'push'
+        run: |
+          if [ -n "$(git status --porcelain go.mod go.sum)" ]; then
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add go.mod go.sum
+            git commit -m "ci: pin go dependencies"
+            git push
+          fi
