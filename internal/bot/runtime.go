@@ -47,7 +47,7 @@ func replyID(m *tg.Message) int {
 	return 0
 }
 
-func (r *runtime) toMsg(u *ext.Update) *Msg {
+func (r *tgRuntime) toMsg(u *ext.Update) *Msg {
 	em := u.EffectiveMessage
 	if em == nil || em.Message == nil {
 		return nil
@@ -95,7 +95,7 @@ func (r *runtime) toMsg(u *ext.Update) *Msg {
 	return m
 }
 
-type runtime struct {
+type tgRuntime struct {
 	app *App
 }
 
@@ -115,7 +115,7 @@ func Run(ctx context.Context, onReady func(*App)) error {
 	}
 	t := &TG{API: client.API(), Peers: peerStore{client.PeerStorage}, Ctx: ctx}
 	app := New(t)
-	rt := &runtime{app: app}
+	rt := &tgRuntime{app: app}
 
 	d := client.Dispatcher
 	d.AddHandler(handlers.NewMessage(filters.Message.All, func(_ *ext.Context, u *ext.Update) error {
