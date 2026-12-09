@@ -54,6 +54,8 @@ type Config struct {
 	BotToken string
 	Port     string
 
+	AutoRestart      bool // AUTO_RESTART=true re-runs the bot every AUTO_RESTART_HOURS (default off)
+	AutoRestartHours int
 	CacheTime        int
 	UseCaptionFilter bool
 	Pics             []string
@@ -102,6 +104,14 @@ func Load() *Config {
 	c.APIHash = env("API_HASH", "")
 	c.BotToken = env("BOT_TOKEN", "")
 	c.Port = env("PORT", "8080")
+	switch strings.ToLower(env("AUTO_RESTART", "false")) {
+	case "1", "true", "yes", "on":
+		c.AutoRestart = true
+	}
+	c.AutoRestartHours = int(atoi64(env("AUTO_RESTART_HOURS", "24"), 24))
+	if c.AutoRestartHours < 1 {
+		c.AutoRestartHours = 24
+	}
 	c.CacheTime = int(atoi64(env("CACHE_TIME", "300"), 300))
 	c.UseCaptionFilter = env("USE_CAPTION_FILTER", "") != ""
 	c.Pics = strings.Fields(env("PICS", "https://telegra.ph/file/8619a6f258621134b7576.jpg https://telegra.ph/file/d8daf35960bbb4a7f8558.jpg"))
