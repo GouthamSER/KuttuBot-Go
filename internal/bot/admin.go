@@ -37,8 +37,9 @@ func (a *App) cmdPing(m *Msg) {
 
 func (a *App) cmdRestart(m *Msg) {
 	id, _ := a.T.Send(m.ChatID, "<b>🔄 Restarting Bot...</b>\n\n<blockquote>⏳ Please wait a moment.\nAll systems will be back online shortly.</blockquote>", nil, SendOpts{})
+	time.Sleep(3 * time.Second)
 	_ = a.T.Edit(m.ChatID, id, "<b>✅ Bot Restarted Successfully!</b>\n\n<blockquote>🚀 All systems are back online.\nReady to serve you 💯</blockquote>", nil)
-	go func() { time.Sleep(time.Second); os.Exit(0) }() // the container / process manager starts it again
+	Restart() // re-exec in place, like the Python bot (os.execl)
 }
 
 func (a *App) cmdChannel(m *Msg) {
