@@ -5,7 +5,6 @@ import (
 	"context"
 	"log"
 	"net/http"
-	"os"
 	"sync/atomic"
 	"time"
 
@@ -51,12 +50,16 @@ func main() {
 		}
 	}()
 
-	// restart every 24h to clear memory (the container platform starts the process again)
-	go func() {
-		time.Sleep(24 * time.Hour)
-		log.Println("24h restart")
-		os.Exit(0)
-	}()
+	// optional auto restart (AUTO_RESTART=true, every AUTO_RESTART_HOURS, default 24). Off by default: Go uses little memory.
+	if config.C.AutoRestart {
+		d := time.Duration(config.C.AutoRestartHours) * time.Hour
+		log.Printf("auto restart on: every %s", d)
+		go func() {
+			time.Sleep(d)
+			log.Println("auto restart")
+			bot.Restart()
+		}()
+	}
 
 	if err := bot.Run(ctx, func(app *bot.App) { lb.app.Store(app) }); err != nil {
 		log.Fatalf("bot: %v", err)
