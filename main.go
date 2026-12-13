@@ -3,8 +3,10 @@ package main
 
 import (
 	"context"
+	"io"
 	"log"
 	"net/http"
+	"os"
 	"sync/atomic"
 	"time"
 
@@ -33,6 +35,7 @@ func (l *lazyBot) IsSubscribed(ctx context.Context, user int64) bool {
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
+	log.SetOutput(io.MultiWriter(os.Stderr, bot.Logs)) // stdout for the host, memory copy for /logs
 	ctx := context.Background()
 
 	if err := db.Connect(ctx); err != nil {
