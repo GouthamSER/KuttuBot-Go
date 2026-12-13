@@ -172,6 +172,11 @@ func Run(ctx context.Context, onReady func(*App)) error {
 
 	d := client.Dispatcher
 	d.AddHandler(handlers.NewMessage(filters.Message.All, func(_ *ext.Context, u *ext.Update) error {
+		// edits (a reaction on a group message arrives as an "edit" update) are not new messages
+		switch u.UpdateClass.(type) {
+		case *tg.UpdateEditMessage, *tg.UpdateEditChannelMessage, *tg.UpdateNewScheduledMessage:
+			return nil
+		}
 		if m := rt.toMsg(u); m != nil {
 			go app.OnMessage(m)
 		}

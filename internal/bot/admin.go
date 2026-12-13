@@ -2,7 +2,6 @@ package bot
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -66,15 +65,14 @@ func (a *App) sendLong(m *Msg, file, html string) {
 }
 
 func (a *App) cmdLogs(m *Msg) {
-	b, err := os.ReadFile("TelegramBot.log")
-	if err != nil {
-		a.reply(m, escape(err.Error()))
+	b := Logs.Bytes()
+	if len(b) == 0 {
+		a.reply(m, "No logs yet.")
 		return
 	}
-	if len(b) > 5<<20 {
-		b = b[len(b)-5<<20:]
+	if err := a.T.SendBytes(m.ChatID, "TelegramBot.log", b, ""); err != nil {
+		a.reply(m, "Could not send logs: "+escape(err.Error()))
 	}
-	_ = a.T.SendBytes(m.ChatID, "TelegramBot.log", b, "")
 }
 
 func (a *App) cmdDelete(m *Msg) {
