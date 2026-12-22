@@ -23,11 +23,18 @@ jobs:
       - run: CGO_ENABLED=0 go build -o KuttuBot-Go .
       - name: Commit go.mod / go.sum
         if: github.event_name == 'push'
+        continue-on-error: true   # a failed bookkeeping push must never fail a good build
         run: |
           if [ -n "$(git status --porcelain go.mod go.sum)" ]; then
             git config user.name "github-actions"
             git config user.email "actions@github.com"
             git add go.mod go.sum
             git commit -m "ci: pin go dependencies"
-            git push
+            # someone may have pushed while this run was building: rebase on top, retry
+            for i in 1 2 3; do
+              git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && exit 0
+              git rebase --abort 2>/dev/null || true
+              sleep 3
+            done
+            echo "could not push go.mod/go.sum, will retry on the next push"
           fi
