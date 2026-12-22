@@ -85,40 +85,88 @@ func (a *App) cmdRequest(m *Msg, args string) {
 		a.reply(m, "<b>Usage:</b> <code>/request Movie Name Year</code>")
 		return
 	}
-	if r := []rune(args); len(r) > 100 {
-		args = string(r[:100])
+	_, note := a.submitRequest(m.ChatID, m.ID, m.UserID, m.UserName, m.ChatTitle, args)
+	a.reply(m, note)
+}
+
+// submitRequest posts a request to REQUEST_CHANNEL. Returns (ok, message for the user).
+func (a *App) submitRequest(chatID int64, msgID int, userID int64, userName, chatTitle, name string) (bool, string) {
+	name = strings.TrimSpace(name)
+	if r := []rune(name); len(r) > 100 {
+		name = string(r[:100])
 	}
 	ch := a.C.RequestChannel
 	if ch == 0 {
-		a.reply(m, "❌ Requests are not enabled. Ask the admin to set <code>REQUEST_CHANNEL</code>.")
-		return
+		return false, "❌ Requests are not enabled. Ask the admin to set <code>REQUEST_CHANNEL</code>."
 	}
-	// one pending request per user per minute
-	key := fmt.Sprintf("req:%d", m.UserID)
+	key := fmt.Sprintf("req:%d", userID)
 	a.mu.Lock()
 	if a.reqLast == nil {
 		a.reqLast = map[string]time.Time{}
 	}
 	if t, ok := a.reqLast[key]; ok && time.Since(t) < time.Minute {
 		a.mu.Unlock()
-		a.reply(m, "⏳ Wait a minute before sending another request.")
-		return
+		return false, "⏳ Wait a minute before sending another request."
 	}
 	a.reqLast[key] = time.Now()
 	a.mu.Unlock()
 
 	txt := fmt.Sprintf("<b>📥 New Request</b>\n\n<b>🎬 Name:</b> <code>%s</code>\n<b>👤 By:</b> %s (<code>%d</code>)\n<b>💬 From:</b> %s",
-		escape(args), mention(m.UserID, m.UserName), m.UserID, escape(orStr(m.ChatTitle, "Private chat")))
+		escape(name), mention(userID, userName), userID, escape(orStr(chatTitle, "Private chat")))
 	kb := Keyboard{Row(
-		CB("✅ Added", fmt.Sprintf("reqy#%d#%d#%d", m.UserID, m.ChatID, m.ID)),
-		CB("❌ Not available", fmt.Sprintf("reqn#%d#%d#%d", m.UserID, m.ChatID, m.ID)),
+		CB("✅ Added", fmt.Sprintf("reqy#%d#%d#%d", userID, chatID, msgID)),
+		CB("❌ Not available", fmt.Sprintf("reqn#%d#%d#%d", userID, chatID, msgID)),
 	)}
 	if _, err := a.T.Send(ch, txt, kb, SendOpts{}); err != nil {
 		a.logf("request send failed: %v", err)
-		a.reply(m, "❌ Could not send your request. Try again later.")
+		return false, "❌ Could not send your request. Try again later."
+	}
+	return true, "✅ Request sent to admins. You will get a message when it is added."
+}
+
+// cbRequestBtn handles the "📥 Request" button under spell-check / not-found:  rq#<user>#<origMsgID>
+func (a *App) cbRequestBtn(c *Cb) {
+	p := strings.Split(c.Data, "#")
+	if len(p) != 3 {
 		return
 	}
-	a.reply(m, "✅ Request sent to admins. You will get a message when it is added.")
+	user, _ := strconv.ParseInt(p[1], 10, 64)
+	orig, _ := strconv.Atoi(p[2])
+	if user != 0 && user != c.UserID {
+		a.T.Answer(c.QueryID, "Request for yourself 🙂", true, "")
+		return
+	}
+	a.mu.Lock()
+	q := a.reqQ[fmt.Sprintf("%d:%d", c.ChatID, orig)]
+	a.mu.Unlock()
+	if q == "" {
+		a.T.Answer(c.QueryID, "Too old. Send the name again or use /request Name", true, "")
+		return
+	}
+	ok, note := a.submitRequest(c.ChatID, orig, c.UserID, c.UserName, c.ChatTitle, q)
+	a.T.Answer(c.QueryID, stripHTML(note), true, "")
+	if ok {
+		_ = a.T.Delete(c.ChatID, c.MsgID)
+	}
+}
+
+// rememberReq stores the searched text so the Request button can use it.
+func (a *App) rememberReq(m *Msg) {
+	q := strings.TrimSpace(spellClean.ReplaceAllString(m.Text, ""))
+	if q == "" {
+		q = strings.TrimSpace(m.Text)
+	}
+	a.mu.Lock()
+	if a.reqQ == nil {
+		a.reqQ = map[string]string{}
+	}
+	a.reqQ[fmt.Sprintf("%d:%d", m.ChatID, m.ID)] = q
+	trimMap(a.reqQ, 250)
+	a.mu.Unlock()
+}
+
+func reqButton(userID int64, msgID int) []Btn {
+	return Row(CB("📥 Request this movie", fmt.Sprintf("rq#%d#%d", userID, msgID)))
 }
 
 func orStr(s, d string) string {

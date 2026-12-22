@@ -624,6 +624,8 @@ func (a *App) spellCheck(m *Msg) {
 	for i, t := range titles {
 		kb = append(kb, Row(CB(strings.TrimSpace(t), fmt.Sprintf("spol#%d#%d#%d", m.UserID, m.ID, i))))
 	}
+	a.rememberReq(m)
+	kb = append(kb, reqButton(m.UserID, m.ID))
 	kb = append(kb, Row(CB("✘ ᴄʟᴏsᴇ ✘", fmt.Sprintf("spol#%d#%d#close_spellcheck", m.UserID, m.ID))))
 	id, err := a.T.Send(m.ChatID, "<b>Sᴘᴇʟʟɪɴɢ Mɪꜱᴛᴀᴋᴇ Bʀᴏ ‼️\n\nᴅᴏɴ'ᴛ ᴡᴏʀʀʏ 😊 Cʜᴏᴏꜱᴇ ᴛʜᴇ ᴄᴏʀʀᴇᴄᴛ ᴏɴᴇ ʙᴇʟᴏᴡ 👇</b>", kb, SendOpts{ReplyTo: m.ID})
 	if err == nil {
@@ -639,6 +641,10 @@ func (a *App) spellNotFound(m *Msg) {
 	kb := Keyboard{Row(CB("ENG", "esp"), CB("MAL", "msp"), CB("HIN", "hsp"), CB("TAM", "tsp"))}
 	if strings.TrimSpace(q) != "" {
 		kb = append(kb, Row(URL("🔍 ɢᴏᴏɢʟᴇ 🔎", "https://www.google.com/search?q="+url.QueryEscape(strings.TrimSpace(q)))))
+	}
+	if strings.TrimSpace(q) != "" {
+		a.rememberReq(m)
+		kb = append(kb, reqButton(m.UserID, m.ID))
 	}
 	if id, err := a.T.Send(m.ChatID, script.SpollNotFnd, kb, SendOpts{ReplyTo: m.ID}); err == nil {
 		a.deleteLater(60*time.Second, m.ChatID, id)

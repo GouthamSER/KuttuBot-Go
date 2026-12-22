@@ -218,6 +218,8 @@ func (a *App) OnCallback(c *Cb) {
 	switch {
 	case strings.HasPrefix(d, "next"):
 		a.cbNext(c)
+	case strings.HasPrefix(d, "rq#"):
+		a.cbRequestBtn(c)
 	case strings.HasPrefix(d, "reqy#"), strings.HasPrefix(d, "reqn#"):
 		a.cbRequest(c)
 	case strings.HasPrefix(d, "spol"):
