@@ -259,7 +259,7 @@ func (a *App) renderTemplate(tpl, query string, f *poster.Full) string {
 	if !a.C.LongIMDBDescription && len([]rune(plot)) > 500 {
 		plot = string([]rune(plot)[:500]) + "..."
 	}
-	return script.Named(tpl, map[string]string{
+	return script.Named(fixTemplate(tpl), map[string]string{
 		"query": query, "title": escape(f.Title), "year": orNA(f.Year), "rating": rating,
 		"genres": orNA(strings.Join(f.Genres, ", ")), "plot": escape(plot), "url": f.URL, "imdb_id": f.IMDbID,
 		"kind": f.Kind, "runtime": orNA(f.Runtime), "director": orNA(f.Director), "cast": orNA(f.Cast),
@@ -678,4 +678,19 @@ func (a *App) cbSpell(c *Cb) {
 	}
 	_ = a.T.Edit(c.ChatID, c.MsgID, script.MovNtFnd, nil)
 	a.deleteLater(10*time.Second, c.ChatID, c.MsgID)
+}
+
+var (
+	reHrefBare = regexp.MustCompile(`(?i)<a\s+href=([^\s"'>]+)\s*>`)
+	reMDLink   = regexp.MustCompile(`\[([^\]\n]+)\]\((https?://[^)\s]+)\)`)
+	reMDBold   = regexp.MustCompile(`\*\*([^*\n]+)\*\*`)
+)
+
+// fixTemplate makes a template Telegram-HTML safe: quotes bare href values
+// (<a href=URL> -> <a href="URL">) and turns markdown links/bold into HTML.
+func fixTemplate(tpl string) string {
+	tpl = reHrefBare.ReplaceAllString(tpl, `<a href="$1">`)
+	tpl = reMDLink.ReplaceAllString(tpl, `<a href="$2">$1</a>`)
+	tpl = reMDBold.ReplaceAllString(tpl, `<b>$1</b>`)
+	return tpl
 }
