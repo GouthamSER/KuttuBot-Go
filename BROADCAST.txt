@@ -1,0 +1,10 @@
+<b>🚀 KuttuBot just got an upgrade!</b>
+
+We moved the bot from Python to <b>Go</b> ⚡
+• Faster search &amp; replies
+• More stable, fewer delays
+• New movie-style website
+
+Nothing changes for you — same commands, same files. Just send /start if anything looks stuck.
+
+Enjoy! 🎬

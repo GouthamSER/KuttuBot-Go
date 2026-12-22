@@ -125,6 +125,8 @@ func (a *App) command(m *Msg, cmd, args string) bool {
 		a.cmdIMDb(m, args)
 	case "stats":
 		a.cmdStats(m)
+	case "request", "req":
+		a.cmdRequest(m, args)
 	case "usage":
 		a.cmdUsage(m)
 	case "mediainfo", "mi":
@@ -164,6 +166,8 @@ func (a *App) command(m *Msg, cmd, args string) bool {
 		switch cmd {
 		case "channel":
 			a.cmdChannel(m)
+		case "dbstats":
+			a.cmdDBStats(m)
 		case "logs":
 			a.cmdLogs(m)
 		case "delete":
@@ -214,6 +218,8 @@ func (a *App) OnCallback(c *Cb) {
 	switch {
 	case strings.HasPrefix(d, "next"):
 		a.cbNext(c)
+	case strings.HasPrefix(d, "reqy#"), strings.HasPrefix(d, "reqn#"):
+		a.cbRequest(c)
 	case strings.HasPrefix(d, "spol"):
 		a.cbSpell(c)
 	case strings.HasPrefix(d, "languages#"):

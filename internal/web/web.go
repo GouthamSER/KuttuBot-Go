@@ -76,6 +76,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /icons/{name}", s.icon)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /api/config", s.apiConfig)
+	mux.HandleFunc("GET /api/stats", s.apiStats)
 	mux.HandleFunc("GET /api/search", s.apiSearch)
 	mux.HandleFunc("POST /api/movie", s.apiMovie)
 	mux.HandleFunc("GET /app", s.appPage)
@@ -578,6 +579,11 @@ func (s *Server) apiConfig(w http.ResponseWriter, r *http.Request) {
 		n = "KuttuBot"
 	}
 	writeJSON(w, 200, map[string]string{"bot": state.UName, "name": n}, "Cache-Control", "public, max-age=300")
+}
+
+func (s *Server) apiStats(w http.ResponseWriter, r *http.Request) {
+	c := db.CachedCounts(detached(r))
+	writeJSON(w, 200, map[string]int64{"files": c.Files, "users": c.Users, "chats": c.Chats}, "Cache-Control", "public, max-age=60")
 }
 
 func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {

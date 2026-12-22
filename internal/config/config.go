@@ -56,6 +56,9 @@ type Config struct {
 
 	AutoRestart      bool // AUTO_RESTART=true re-runs the bot every AUTO_RESTART_HOURS (default off)
 	AutoRestartHours int
+	DBQuotaMB        int64
+	DBWarnMB         int64
+	RequestChannel   int64
 	CacheTime        int
 	UseCaptionFilter bool
 	Pics             []string
@@ -138,6 +141,9 @@ func Load() *Config {
 		c.MiniappURL += "/app"
 	}
 	c.AutoDeleteTime = int(atoi64(env("AUTO_DELETE_TIME", "600"), 600))
+	c.DBQuotaMB = atoi64(env("DB_QUOTA_MB", "512"), 512)
+	c.DBWarnMB = atoi64(env("DB_WARN_MB", "80"), 80)
+	c.RequestChannel = atoi64(env("REQUEST_CHANNEL", ""), c.LogChannel)
 	c.IMDBTemplate = env("IMDB_TEMPLATE", defaultIMDBTemplate)
 	c.LongIMDBDescription = isEnabled(env("LONG_IMDB_DESCRIPTION", "False"), false)
 	c.SpellCheckReply = isEnabled(env("SPELL_CHECK_REPLY", "True"), true)

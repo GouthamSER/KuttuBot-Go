@@ -1,4 +1,3 @@
-
 <p align="center">
   <img src="https://user-images.githubusercontent.com/97418751/212598655-d7637a29-cba8-4ed6-92a4-6534d394b0f7.jpg" width="180" alt="KuttuBot Logo">
 </p>
@@ -98,11 +97,15 @@ KuttuBot-Go/
 │   └── workflows/          # GitHub Actions workflows
 │
 ├── internal/
-│   ├── bot/                 # Telegram bot implementation
+│   ├── bot/                 # Telegram handlers (search, start, filters, admin, inline, indexing)
 │   ├── config/              # Configuration management
+│   ├── db/                  # MongoDB access
 │   ├── names/               # Filename parsing
 │   ├── poster/              # Poster and movie information
-│   └── tgutil/              # Telegram utilities
+│   ├── script/              # Bot texts
+│   ├── state/               # Runtime state and cached settings
+│   ├── tgutil/              # File-id codec, HTML <-> Telegram entities
+│   └── web/                 # Website, Mini App API, rate limiting
 │
 ├── miniapp/                 # Telegram Mini App frontend
 │
@@ -117,6 +120,7 @@ KuttuBot-Go/
 ├── go.mod                   # Go module dependencies
 ├── go.sum                   # Dependency checksums
 ├── main.go                  # Application entry point
+├── BROADCAST.txt            # Ready-made 'we moved to Go' broadcast text
 ├── GO_PORT.md               # Go port development notes
 ├── LICENSE                  # GPL-2.0 license
 └── README.md
@@ -142,6 +146,22 @@ You don't need a separate configuration system when migrating an existing KuttuB
 | `CHANNELS` | Telegram channels used for indexing |
 | `ADMINS` | Bot administrator IDs |
 | `LOG_CHANNEL` | Telegram logging channel ID |
+
+### Optional Environment Variables
+
+| Variable | Description |
+|---|---|
+| `AUTH_CHANNEL` | Force-subscribe channel (bot must be admin there) |
+| `TMDB_API_KEY` | TMDB key: poster fallback and full `/imdb` details when IMDb blocks the server |
+| `OMDB_API_KEY` | Optional OMDb key (not needed) |
+| `IMDB_PROXY` | Proxy URL for IMDb requests |
+| `MINIAPP_URL` | Public URL of the website / Mini App |
+| `SESSION` | Session name |
+| `AUTO_RESTART` | `true` re-runs the bot automatically; default `false` (Go uses little memory) |
+| `AUTO_RESTART_HOURS` | Hours between auto restarts when `AUTO_RESTART=true` (default `24`) |
+| `DB_QUOTA_MB` | Your MongoDB plan size in MB, used by `/dbstats` (default `512`) |
+| `DB_WARN_MB` | Warn admins when free space falls under this many MB (default `80`) |
+| `REQUEST_CHANNEL` | Chat id where `/request` posts go (default `LOG_CHANNEL`) |
 
 ### Environment Setup
 
@@ -240,13 +260,13 @@ go test ./...
 Build:
 
 ```bash
-go build -o kuttubot .
+go build -o KuttuBot-Go .
 ```
 
 Start the application:
 
 ```bash
-./kuttubot
+./KuttuBot-Go
 ```
 
 Make sure the required environment variables are configured before starting the bot.
@@ -420,16 +440,15 @@ KuttuBot-Go is actively being developed.
 
 The Go implementation is not yet fully feature-equivalent to the original Python version.
 
-Known limitations documented in `GO_PORT.md` include:
+Known limitations:
 
-- Some gotgproto-specific code may require compilation fixes.
-- Join-request auto-approval and service-message handlers have implementation work remaining.
 - `/info` currently provides basic information without a profile photo.
-- `/mediainfo` requires the `mediainfo` binary.
-- Buildpack deployments do not include that binary.
-- `BATCH-` links have a home-DC restriction.
+- `/mediainfo` requires the `mediainfo` binary (Dockerfile only) and cannot read files stored on another Telegram datacenter.
+- `BATCH-` links work only for files on the bot's home datacenter.
+- The Telegram session is stored on the instance disk. After a redeploy, users the bot has not seen since the restart may need to message it once before a broadcast reaches them.
+- The bot must be a member of the log channel and an admin of the force-subscribe channel.
 
-The initial port notes also document that Telegram package compilation had not been fully verified during the original porting work.
+Join-request auto-approval, service-message handling, and the full `/imdb` fallback chain (IMDb page, IMDb GraphQL, TMDB, IMDb suggestions) are implemented.
 
 Check the latest commits and GitHub Actions before deploying.
 
@@ -456,7 +475,7 @@ go vet ./...
 ### Build
 
 ```bash
-go build -o kuttubot .
+go build -o KuttuBot-Go .
 ```
 
 If you encounter a problem:

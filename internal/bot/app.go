@@ -38,6 +38,7 @@ type App struct {
 	welcomeDM   bool
 	welcomeMsg  map[int64]int
 	started     time.Time
+	reqLast     map[string]time.Time
 }
 
 type selMeta struct {
@@ -105,6 +106,7 @@ func (a *App) Start(me int64, username, name string) {
 	users, chats := db.GetBanned(a.ctx())
 	state.SetBanned(users, chats)
 	a.sendLog(script.RestartTxt)
+	go a.dbWatch()
 }
 
 // ── web.Bot implementation (used by the Mini App) ─────────────────────────────

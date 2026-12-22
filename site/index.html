@@ -70,6 +70,10 @@ header.top{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--b
 .icon-btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 @media (max-width:640px){.brand small{display:none}.btn .lbl{display:none}.btn.pri{padding:0 12px}.bar{gap:10px}}
 
+/* ── live stats ── */
+.stats{display:flex;justify-content:center;flex-wrap:wrap;gap:10px 14px;margin:6px 0 18px}
+.stats span{display:inline-flex;align-items:baseline;gap:8px;border:1px solid var(--line);background:var(--surface2);border-radius:999px;padding:9px 16px;color:var(--muted);font-size:13.5px}
+.stats b{font:800 17px/1 var(--head);color:var(--text);letter-spacing:.02em;font-variant-numeric:tabular-nums}
 /* ── hero ── */
 .hero{position:relative;padding:clamp(40px,9vw,92px) 0 clamp(26px,5vw,44px);text-align:center;overflow:hidden}
 .hero::before{content:"";position:absolute;inset:-20% -10% auto;height:120%;background:
@@ -391,6 +395,7 @@ footer b{font-family:'Bebas Neue',sans-serif;font-weight:400;font-size:22px;lett
       <div id="homeTop" hidden>
         <div class="feat" id="feat" aria-label="Featured"></div>
         <div class="dots" id="dots" aria-hidden="true"></div>
+        <div class="stats" id="stats" hidden></div>
         <div class="sechead"><h2>Top 6 right now</h2></div>
         <div class="rail" id="rail"></div>
       </div>
@@ -867,6 +872,14 @@ footer b{font-family:'Bebas Neue',sans-serif;font-weight:400;font-size:22px;lett
   (async function init() {
     renderFilters();
     try { const c = await api('/api/config'); state.bot = c.bot || ''; } catch {}
+    try {
+      const st = await api('/api/stats'), box = document.getElementById('stats');
+      const f = n => (+n || 0).toLocaleString('en-IN');
+      if (st.files > 0) {
+        box.innerHTML = `<span><b>${f(st.files)}</b> files</span><span><b>${f(st.users)}</b> users</span><span><b>${f(st.chats)}</b> groups</span>`;
+        box.hidden = false;
+      }
+    } catch {}
     const link = tgLink(); el.tgTop.href = link; el.tgFoot.href = link;
     const sm = location.pathname.match(/^\/([ms])\/([a-z0-9-]+)\/?$/);
     if (sm) {                                                 // opened a short link: resolve it, then continue as a normal movie page

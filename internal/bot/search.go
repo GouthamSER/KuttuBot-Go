@@ -599,13 +599,18 @@ func (a *App) spellCheck(m *Msg) {
 	cleaned := strings.TrimSpace(spellClean.ReplaceAllString(m.Text, ""))
 	ctx, cancel := context.WithTimeout(a.ctx(), 10*time.Second)
 	defer cancel()
-	res, err := poster.Suggest(ctx, cleaned)
-	var titles []string
-	for _, r := range res {
-		if r.Title != "" {
-			titles = append(titles, r.Title)
+	// 1) titles we really have, closest to the typo (no extra API call)
+	titles := a.ownTitles(cleaned)
+	// 2) otherwise IMDb suggestions
+	if len(titles) == 0 {
+		res, _ := poster.Suggest(ctx, cleaned)
+		for _, r := range res {
+			if r.Title != "" {
+				titles = append(titles, r.Title)
+			}
 		}
 	}
+	var err error
 	if err != nil || len(titles) == 0 {
 		a.spellNotFound(m)
 		return
