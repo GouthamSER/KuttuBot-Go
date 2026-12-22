@@ -14,10 +14,10 @@ jobs:
         with:
           go-version: '1.24'
           cache: false
-      # finds a gotd/td version that compiles with gotgproto; skipped once go.sum is committed
+      # finds a gotd/td version that compiles with gotgproto; skipped once go.mod + go.sum are committed with deps
       - name: Resolve dependencies
         run: |
-          if [ -f go.sum ]; then go mod download; else bash scripts/pin-td.sh; fi
+          if grep -q "celestix/gotgproto" go.mod && [ -s go.sum ]; then go mod download; else bash scripts/pin-td.sh; fi
       - run: go vet ./...
       - run: go test ./...
       - run: CGO_ENABLED=0 go build -o KuttuBot-Go .
