@@ -129,18 +129,6 @@ func (a *App) cmdUsage(m *Msg) {
 		up, names.Size(int64(ms.Alloc)), runtime.NumGoroutine(), runtime.NumCPU()))
 }
 
-func (a *App) cmdLink(m *Msg, args string) {
-	if args == "" {
-		a.reply(m, "<b>❗ No Movie Name Provided!</b>\n\n<blockquote>📌 <b>Usage:</b>  <code>/link &lt;movie name&gt;</code>\n\n📎 <b>Example:</b>\n   <code>/link game of thrones</code></blockquote>")
-		return
-	}
-	slug := strings.ReplaceAll(strings.ToLower(args), " ", "-")
-	link := "https://t.me/" + state.UName + "?start=getfile-" + slug
-	share := "https://telegram.me/share/url?url=" + link
-	_, _ = a.T.Send(m.ChatID, fmt.Sprintf("<b>🔗 Deep Link Generated!</b>\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n🎬 <b>Movie  :</b>  <code>%s</code>\n🤖 <b>Bot    :</b>  @%s\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n📎 <b>Your Link:</b>\n<code>%s</code>",
-		escape(args), state.UName, link), Keyboard{Row(URL("📤 Share This Link", share))}, SendOpts{ReplyTo: m.ID, NoPreview: true})
-}
-
 // ── /movies /series ────────────────────────────────────────────────────────────
 var (
 	seriesRe  = regexp.MustCompile(`(?i)(s\d{1,2}[\s\.\-_]*e\d{1,2}|season[\s\.\-_]*\d+|episode[\s\.\-_]*\d+|\b\d+x\d+\b)`)

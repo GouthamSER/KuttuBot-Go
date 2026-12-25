@@ -60,7 +60,7 @@ var commandTable = []cmdInfo{
 	{"enable", "Enable a chat", scopeBotAdmin},
 	{"setskip", "Set the index skip number", scopeBotAdmin},
 	{"restart", "Restart the bot", scopeBotAdmin},
-	{"link", "Get a file link", scopeBotAdmin},
+	{"link", "Make a movie post with download link", scopeBotAdmin},
 	{"approve_on", "Auto-approve join requests: on", scopeBotAdmin},
 	{"approve_off", "Auto-approve join requests: off", scopeBotAdmin},
 	{"approve_status", "Auto-approve status", scopeBotAdmin},

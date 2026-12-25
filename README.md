@@ -69,6 +69,12 @@ This is a separate Go implementation, not simply a renamed Python repository.
 | 🐳 Docker | Container-based deployment |
 | ☁️ Buildpack | Supports Go buildpack deployment |
 | ⚙️ GitHub Actions | Automated dependency compatibility workflow |
+| 🔗 Movie Post Maker | `/link name` builds a ready post (poster, audio, rating, cast, story) with Trailer / More Info / **Click Here to Download** buttons |
+| 🔎 Fuzzy Spell Check | Typos suggest titles you really have, then IMDb suggestions |
+| 📥 Requests | `/request` and a **Request this movie** button on not-found / spell-check, with admin Added / Not available buttons |
+| 🗄 DB Stats | `/dbstats` shows size and free space, with an automatic low-space warning |
+| 📋 Auto Command Menu | The Telegram `/` menu is set on every start (users, group admins, bot admins) |
+| 📊 Live Site Stats | The website shows total files, users and groups |
 
 *Feature availability and Python parity are still being developed. See Known Limitations below.*
 
@@ -162,6 +168,19 @@ You don't need a separate configuration system when migrating an existing KuttuB
 | `DB_QUOTA_MB` | Your MongoDB plan size in MB, used by `/dbstats` (default `512`) |
 | `DB_WARN_MB` | Warn admins when free space falls under this many MB (default `80`) |
 | `REQUEST_CHANNEL` | Chat id where `/request` posts go (default `LOG_CHANNEL`) |
+
+### Main Commands
+
+| Command | Who | What |
+|---|---|---|
+| `/link <name>` | Admin | Movie post with poster, audio, rating, cast, story and a download button (`?start=getfile-<name>`) |
+| `/request <name>` | Everyone | Ask admins to add a movie |
+| `/imdb <name>` | Everyone | IMDb details |
+| `/mediainfo` | Everyone | Media info page for a file or link |
+| `/dbstats` | Admin | Database size, free space, counts |
+| `/logs`, `/restart`, `/broadcast` | Admin | Maintenance |
+
+The full list lives in `internal/bot/commands.go`; a test keeps it in step with the router.
 
 ### Environment Setup
 
