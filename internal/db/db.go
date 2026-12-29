@@ -56,6 +56,7 @@ type Media struct {
 }
 
 func EnsureIndexes(ctx context.Context) {
+	_ = DB.Collection("file_meta").Drop(ctx) // old cache collection from an earlier build: not used any more
 	_, _ = Files.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "file_name", Value: "text"}}})
 	_, _ = Tokens.Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys:    bson.D{{Key: "ts", Value: 1}},
