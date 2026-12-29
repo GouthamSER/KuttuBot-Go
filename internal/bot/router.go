@@ -299,7 +299,7 @@ func (a *App) cbFile(c *Cb) {
 		a.T.Answer(c.QueryID, "", false, link)
 		return
 	}
-	id, err := a.T.SendCached(c.UserID, f.FileID, a.caption(f), nil, SendOpts{Protect: ident == "filep"})
+	id, err := a.deliver(c.UserID, f, ident == "filep")
 	if err != nil {
 		if strings.Contains(err.Error(), "USER_IS_BLOCKED") {
 			a.T.Answer(c.QueryID, "Unblock the bot mahn !", true, "")
@@ -324,7 +324,7 @@ func (a *App) cbCheckSub(c *Cb) {
 		return
 	}
 	a.T.Answer(c.QueryID, "", false, "")
-	id, err := a.T.SendCached(c.UserID, f.FileID, a.caption(f), nil, SendOpts{Protect: ident == "checksubp"})
+	id, err := a.deliver(c.UserID, f, ident == "checksubp")
 	if err == nil {
 		go a.autoDeleteFile(c.UserID, id, a.C.AutoDeleteTime)
 	}

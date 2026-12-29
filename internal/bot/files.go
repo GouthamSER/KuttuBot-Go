@@ -27,16 +27,24 @@ type batchItem struct {
 	Protect bool   `json:"protect"`
 }
 
-// caption builds the caption of a delivered file (CUSTOM_FILE_CAPTION or the stored caption / name).
-func (a *App) caption(m *db.Media) string {
+// caption builds the caption of a delivered file from the file name (fast guess).
+func (a *App) caption(m *db.Media) string { return a.captionWith(m, nil) }
+
+// captionWith uses real file info when given (from mediainfo), else guesses from the name.
+func (a *App) captionWith(m *db.Media, fi *names.FileInfo) string {
 	capt := m.Caption
 	if a.C.CustomFileCaption != "" || script.CustomFileCaption != "" {
 		tpl := a.C.CustomFileCaption
 		if tpl == "" {
 			tpl = script.CustomFileCaption
 		}
+		if fi == nil {
+			g := names.Info(m.FileName, m.Caption)
+			fi = &g
+		}
 		capt = script.Named(tpl, map[string]string{
-			"file_name": m.FileName, "file_size": names.Size(m.FileSize), "file_caption": m.Caption,
+			"file_name": escape(m.FileName), "file_size": names.Size(m.FileSize), "file_caption": m.Caption,
+			"quality": escape(fi.Quality), "lang": escape(fi.Lang), "sub": escape(fi.Sub),
 		})
 	}
 	if capt == "" {
@@ -47,7 +55,7 @@ func (a *App) caption(m *db.Media) string {
 
 // sendStored sends a stored file to a user's PM and returns the new message id.
 func (a *App) sendStored(user int64, m *db.Media, protect bool) (int, error) {
-	return a.T.SendCached(user, m.FileID, a.caption(m), nil, SendOpts{Protect: protect})
+	return a.deliver(user, m, protect)
 }
 
 const deleteWarn = "<blockquote><b><u>❗️❗️❗️IMPORTANT❗️️❗️❗️</u></b>\n\n⚠️ File will be deleted in %d Mins\n\n📌 Save or forward it.</blockquote>"

@@ -144,7 +144,7 @@ func (a *App) cmdStart(m *Msg, args string) {
 		_, _ = a.T.Send(m.ChatID, "No such file exist.", nil, SendOpts{ReplyTo: m.ID})
 		return
 	}
-	id, err := a.T.SendCached(m.UserID, f.FileID, a.caption(f), nil, SendOpts{Protect: pre == "filep"})
+	id, err := a.deliver(m.UserID, f, pre == "filep")
 	if err != nil {
 		a.logf("start: send file failed: %v", err)
 		_, _ = a.T.Send(m.ChatID, "Could not send the file right now. Try again.", nil, SendOpts{ReplyTo: m.ID})
