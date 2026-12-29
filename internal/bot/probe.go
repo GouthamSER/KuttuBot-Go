@@ -15,25 +15,49 @@ import (
 	"github.com/GouthamSER/KuttuBot-Go/internal/names"
 )
 
-const probeHead = 6 << 20 // first 6 MB holds the track list of MKV / faststart MP4
+// 1 MB holds the track list of almost every MKV; big MP4 headers get one retry with 4 MB.
+var probeSizes = []int{1 << 20, 4 << 20}
 
 var (
 	probeSem = make(chan struct{}, 2) // at most 2 mediainfo reads at once (low memory)
 	probing  sync.Map
+	probeBad sync.Map // file id -> time of a failed read; do not retry for a day
 )
 
 // captionFI builds the caption from known file info.
 func (a *App) captionFI(m *db.Media, fi names.FileInfo) string { return a.captionWith(m, &fi) }
 
-// exactInfo returns the cached mediainfo result for a file, if we already read it.
-func (a *App) exactInfo(m *db.Media) (names.FileInfo, bool) {
-	ctx, cancel := context.WithTimeout(a.ctx(), 3*time.Second)
-	defer cancel()
-	if fm, ok := db.GetFileMeta(ctx, m.FileID); ok {
-		return names.FileInfo{Quality: fm.Quality, Lang: fm.Lang, Sub: fm.Sub}, true
-	}
-	return names.FileInfo{}, false
+// Small in-memory cache (RAM only, nothing is written to the database). Lost on restart.
+var (
+	metaMu    sync.Mutex
+	metaCache = map[string]names.FileInfo{}
+	metaOrder []string
+)
+
+const metaCap = 500 // about 100 KB
+
+func cacheGet(id string) (names.FileInfo, bool) {
+	metaMu.Lock()
+	defer metaMu.Unlock()
+	fi, ok := metaCache[id]
+	return fi, ok
 }
+
+func cachePut(id string, fi names.FileInfo) {
+	metaMu.Lock()
+	defer metaMu.Unlock()
+	if _, ok := metaCache[id]; !ok {
+		metaOrder = append(metaOrder, id)
+		if len(metaOrder) > metaCap {
+			delete(metaCache, metaOrder[0])
+			metaOrder = metaOrder[1:]
+		}
+	}
+	metaCache[id] = fi
+}
+
+// exactInfo returns what mediainfo found earlier for this file (this run only).
+func (a *App) exactInfo(m *db.Media) (names.FileInfo, bool) { return cacheGet(m.FileID) }
 
 // deliver sends a stored file to a user. If the file was never read before, it is sent with the
 // name-based caption first; then mediainfo reads the real tracks and the caption is corrected.
@@ -53,6 +77,9 @@ func (a *App) deliver(user int64, f *db.Media, protect bool) (int, error) {
 }
 
 func (a *App) probeAndEdit(user int64, msgID int, f db.Media) {
+	if t, bad := probeBad.Load(f.FileID); bad && time.Since(t.(time.Time)) < 24*time.Hour {
+		return
+	}
 	if _, loaded := probing.LoadOrStore(f.FileID, true); loaded {
 		return
 	}
@@ -68,18 +95,23 @@ func (a *App) probeAndEdit(user int64, msgID int, f db.Media) {
 		a.logf("probe: get message: %v", err)
 		return
 	}
-	head, err := a.T.DownloadHead(msg, probeHead)
-	if len(head) == 0 {
-		a.logf("probe %q: no data: %v", f.FileName, err)
+	var fi names.FileInfo
+	ok := false
+	for _, n := range probeSizes {
+		head, derr := a.T.DownloadHead(msg, n)
+		if len(head) == 0 {
+			a.logf("probe %q: no data: %v", f.FileName, derr)
+			break
+		}
+		if fi, ok = probeFile(head, f.FileName); ok || len(head) < n {
+			break // read fine, or the whole file is smaller than the window
+		}
+	}
+	if !ok {
+		probeBad.Store(f.FileID, time.Now()) // keep the name-based caption; cache nothing
 		return
 	}
-	fi, ok := probeFile(head, f.FileName)
-	if !ok {
-		return // keep the name-based caption; do not cache a guess
-	}
-	ctx, cancel := context.WithTimeout(a.ctx(), 5*time.Second)
-	db.SaveFileMeta(ctx, db.FileMeta{ID: f.FileID, Quality: fi.Quality, Lang: fi.Lang, Sub: fi.Sub})
-	cancel()
+	cachePut(f.FileID, fi)
 	_ = a.T.Edit(user, msgID, a.captionFI(&f, fi), nil) // "not modified" and deleted messages are fine
 }
 
