@@ -5,7 +5,7 @@ package script
 const StartTxt = `<b>🌟 𝗪𝗲𝗹𝗰𝗼𝗺𝗲 {},</b>
 
 🤖 <b>𝗞𝘂𝘁𝘁𝘂 𝗕𝗼𝘁™</b> — 𝗬𝗼𝘂𝗿 𝗨𝗹𝘁𝗶𝗺𝗮𝘁𝗲 𝗔𝘂𝘁𝗼 𝗙𝗶𝗹𝘁𝗲𝗿 & 𝗙𝗶𝗹𝗲 𝗦𝗲𝗮𝗿𝗰𝗵 𝗔𝘀𝘀𝗶𝘀𝘁𝗮𝗻𝘁.
-
+⋆ Pᴏᴡᴇʀᴇᴅ Bʏ 🇬🇴 [🐹] ⋆
 ╭───────────────⭓
 🔎 𝗜𝗻𝘀𝘁𝗮𝗻𝘁 𝗠𝗼𝘃𝗶𝗲 & 𝗦𝗲𝗿𝗶𝗲𝘀 𝗦𝗲𝗮𝗿𝗰𝗵
 📁 𝗙𝗮𝘀𝘁 𝗙𝗶𝗹𝗲 𝗗𝗲𝗹𝗶𝘃𝗲𝗿𝘆
@@ -13,12 +13,12 @@ const StartTxt = `<b>🌟 𝗪𝗲𝗹𝗰𝗼𝗺𝗲 {},</b>
 🛠️ 𝗚𝗿𝗼𝘂𝗽 𝗠𝗮𝗻𝗮𝗴𝗲𝗺𝗲𝗻𝘁 𝗧𝗼𝗼𝗹𝘀
 ⚡ 𝗢𝗻𝗲-𝗧𝗮𝗽 𝗙𝗶𝗹𝗲 𝗦𝗵𝗮𝗿𝗶𝗻𝗴
 ╰───────────────⭓
+💡<u><b>Add me to your group and promote me as an Admin to unlock all features.</b></u>
 
-💡 <b>Add me to your group and promote me as an Admin to unlock all features.</b>
 
 ━━━━━━━━━━━━━━━━━━
-👨‍💻 <b>Developer:</b> @im_goutham_josh
-🚀 <b>Powered by Kuttu Bot™</b>`
+👨‍💻<b>Developer:</b> @im_goutham_josh
+🚀<b>Powered by Kuttu Bot™</b>`
 
 // HelpTxt
 const HelpTxt = `🙋 𝗛𝗲𝗹𝗹𝗼, {}!
@@ -191,7 +191,6 @@ const CustomFileCaption = `<b>📁 {file_name}</b>
 
 <b>Size🎲 :</b> {file_size}
 <b>Quality 💡:</b> {quality}
-
 <b>Lang 🧩:</b> {lang}
 <b>Sub 📄:</b> {sub}
 
@@ -202,7 +201,6 @@ const CustomFileCaption = `<b>📁 {file_name}</b>
 ╭───────────────╮
 ⚡ <b>Instant Link Generator</b>
 ├ 🔗 <a href="https://t.me/file2linkkuttu_bot">File ² Link</a>
-├ 🔗 <a href="https://t.me/filestreamk_bot">File Stream Bot</a>
 ╰───────────────╯
 
 <u><i>📌 Download this file and play it using VLC or MX Player for the best experience and to avoid sound issues.</i></u></b>`
